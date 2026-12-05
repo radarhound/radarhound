@@ -1022,6 +1022,31 @@ def _is_partial_payload(payload):
     return github_mod.is_partial(payload)
 
 
+def _earlier_run_note(payload):
+    """`` (ran 2026-12-05 16:13, rh 0.1.8, 3 findings)``: when and with
+    what the saved review ran, so a reader can tell a run they did not
+    start from their own (#134). Empty when nothing is known; never
+    raises."""
+    try:
+        parts = []
+        rid = str(payload.get("id") or "")
+        try:
+            when = datetime.strptime(rid[:15], "%Y%m%d-%H%M%S")
+            parts.append("ran %s" % when.strftime("%Y-%m-%d %H:%M"))
+        except ValueError:
+            pass
+        version = payload.get("rh_version")
+        if version:
+            parts.append("rh %s" % version)
+        findings = payload.get("findings")
+        if isinstance(findings, list):
+            parts.append("%d finding%s" % (len(findings),
+                                           "" if len(findings) == 1 else "s"))
+        return " (%s)" % ", ".join(parts) if parts else ""
+    except Exception:
+        return ""
+
+
 def _post_pr_review(client, repo, number, payload, head_sha, quiet=True):
     """Post or update the PR comment. Returns (url, error); never raises.
 
@@ -2131,9 +2156,11 @@ def _run_review_impl(repo=None, base=None, head=None, full=False,
             except (OSError, ValueError):
                 pass
             print(
-                "radarhound: range %s already reviewed in %s; "
-                "pass --again to review it again"
-                % (_dup_rng, _dup_match.get("id")))
+                "radarhound: range %s already reviewed in %s%s; no new "
+                "review was run; its report is below; pass --again to "
+                "review it again"
+                % (_dup_rng, _dup_match.get("id"),
+                   _earlier_run_note(_dup_match)))
             _dup_md = str(_dup_match_path.with_suffix(".md"))
             print(_dup_md)
             return {

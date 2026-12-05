@@ -20,6 +20,11 @@ change behaviour.
 - `rh slash install` with no flag was refused with "one of the arguments
   --dir --user is required". It now installs into the repository's own
   `.claude/commands`, where setup writes them (#136).
+- "Range already reviewed in <id>" did not say when that review ran, so
+  a script that had not started it read the reply as no report. It now
+  gives the time, the rh version and the finding count of the saved
+  review and says no new review was run; the README says scripts get
+  exit 0 and the saved report's path on the last line (#134).
 
 ## [0.1.9] - 2026-12-05
 

@@ -171,6 +171,10 @@ questions, so run `rh setup` in a terminal.
 
 Exit codes: 0 reviewed, 1 incomplete or failed calls, 2 refused or git error, 3 an engine has no passing canary or another review is already running.
 
+When the range was already reviewed with the same scope, `rh review` runs
+nothing, says when that review ran, and exits 0; the last line it prints is
+the saved report's path. `--again` runs a new review.
+
 ## Configuration
 
 Everything is in `.radarhound/config.toml`, written by `rh init` with a

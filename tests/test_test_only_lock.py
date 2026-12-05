@@ -527,7 +527,25 @@ class DuplicateTest(unittest.TestCase):
         self.assertEqual(len(lines), 2)
         self.assertIn("already reviewed in", lines[0])
         self.assertIn("--again", lines[0])
+        # #134: when the saved review ran, and that no new one was run.
+        self.assertIn("in %s (ran 2026-11-29 13:52); no new review was run"
+                      % self.rid, lines[0])
         self.assertTrue(lines[1].endswith(".md"))
+
+    def test_duplicate_names_the_version_and_finding_count(self):
+        # #144 review: the rh version and finding count of the saved run.
+        from radarhound.review import run_review
+        path = _plant_review(self.repo, self.rid, self.rng)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data.update(rh_version="0.1.8", findings=[{"fp": "a"}, {"fp": "b"}])
+        path.write_text(json.dumps(data), encoding="utf-8")
+        _write_state(self.repo, {"feat": self.head})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), redirect_stderr(io.StringIO()):
+            run_review(repo=str(self.repo), base="main", head="feat",
+                       full=True, no_fetch=True, engines=_empty_engines())
+        self.assertIn("in %s (ran 2026-11-29 13:52, rh 0.1.8, 2 findings); "
+                      "no new review was run" % self.rid, out.getvalue())
 
     def test_duplicate_with_old_state_updates_state(self):
         from radarhound.review import run_review
