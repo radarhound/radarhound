@@ -136,7 +136,7 @@ def undistilled_count(root, memory_dir=None):
 
 
 def apply_verdict(root, fp, verb, reason="", source=None,
-                   memory_dir=None):
+                   memory_dir=None, own=False):
     """Apply ``verb`` to finding ``fp``; returns the feedback item.
 
     Shared path for ``rh feedback`` and GitLab learning: updates the
@@ -145,6 +145,10 @@ def apply_verdict(root, fp, verb, reason="", source=None,
     and updates the lessons the finding listed
     (``accept``/``fixed`` -> ``accepted += 1``; ``decline`` ->
     ``declined += 1``). Unknown ``fp`` raises ``KeyError``.
+
+    ``own`` gives ``fp`` a verdict of its own and covers no group member
+    (#135): a member whose group put an unrelated defect under one head
+    gets its own feedback item, and a head's verdict stays on the head.
     """
     from . import findings as findings_mod
     from . import lessons as lessons_mod
@@ -169,10 +173,13 @@ def apply_verdict(root, fp, verb, reason="", source=None,
     # second feedback item: that would count the problem twice. The latest
     # verdict event decides (a later review may have added other events).
     _verdict = _last_verdict_event(record)
-    if (_verdict.get("group_head") and _verdict.get("event") == status
+    if (not own and _verdict.get("group_head")
+            and _verdict.get("event") == status
             and record.get("status") == status):
+        head_fp = _verdict.get("group_head")
         return {"fp": fp, "kind": kind, "status": status,
-                "already": "group", "group_head": _verdict.get("group_head")}
+                "already": "group", "group_head": head_fp,
+                "group_head_where": _where(store.get(head_fp))}
     # A second verdict on the same finding replaces the first. The same
     # kind (accept, then fixed) updates the status and the reason without
     # counting again; another kind supersedes the earlier items and takes
@@ -200,7 +207,28 @@ def apply_verdict(root, fp, verb, reason="", source=None,
     # A member that already has a verdict of its own keeps it; one whose
     # status came from an earlier verdict on this head follows the new one.
     covered = []
-    for member_fp in findings_mod.current_group_members(record):
+    released = []
+    if own:
+        # A head judged alone no longer covers its group: members whose
+        # status came from its earlier verdict are open again, so none
+        # keeps a verdict no feedback item backs (#145 review).
+        for member_fp in findings_mod.current_group_members(record):
+            member = store.get(member_fp)
+            if member_fp == fp or not isinstance(member, dict):
+                continue
+            if member.get("status", "open") == "open":
+                continue
+            if _last_verdict_event(member).get("group_head") != fp:
+                continue
+            member["status"] = "open"
+            if not isinstance(member.get("history"), list):
+                member["history"] = []
+            member["history"].append(
+                {"review": "feedback", "event": "open", "group_head": fp,
+                 "released": True})
+            released.append(member_fp)
+    members = [] if own else findings_mod.current_group_members(record)
+    for member_fp in members:
         member = store.get(member_fp)
         if member_fp == fp or not isinstance(member, dict):
             continue
@@ -216,6 +244,8 @@ def apply_verdict(root, fp, verb, reason="", source=None,
         member_history.append(
             {"review": "feedback", "event": status, "group_head": fp})
         covered.append(member_fp)
+    covered_where = [(member_fp, _where(store.get(member_fp)))
+                     for member_fp in covered]
     findings_mod.save_store(store_path, store)
     if unchanged:
         # Nothing new for this finding, but a head still covers members
@@ -223,6 +253,9 @@ def apply_verdict(root, fp, verb, reason="", source=None,
         result = {"fp": fp, "kind": kind, "status": status, "already": "same"}
         if covered:
             result["group_members"] = covered
+            result["group_members_where"] = covered_where
+        if released:
+            result["released"] = released
         return result
     if same_kind:
         entry = earlier[-1]
@@ -234,6 +267,9 @@ def apply_verdict(root, fp, verb, reason="", source=None,
         result.update(already="updated", status=status)
         if covered:
             result["group_members"] = covered
+            result["group_members_where"] = covered_where
+        if released:
+            result["released"] = released
         return result
     lesson_ids = sorted(set(record.get("lessons") or []))
     item = {
@@ -285,7 +321,20 @@ def apply_verdict(root, fp, verb, reason="", source=None,
         save_feedback(root, items + [item], memory_dir)
     else:
         append_feedback(root, item, memory_dir)
+    if covered:
+        item = dict(item, group_members_where=covered_where)
+    if released:
+        item = dict(item, released=released)
     return item
+
+
+def _where(record):
+    """``file:line title`` of a finding record, for verdict messages."""
+    if not isinstance(record, dict):
+        return ""
+    where = "%s:%s" % (record.get("file") or "?", record.get("line_start") or "?")
+    title = str(record.get("title") or "").strip()
+    return "%s %s" % (where, title[:80]) if title else where
 
 
 def _last_verdict_event(record):
@@ -299,7 +348,7 @@ def _last_verdict_event(record):
     return {}
 
 
-def record_feedback(root, fp, verb, reason="", memory_dir=None):
+def record_feedback(root, fp, verb, reason="", memory_dir=None, own=False):
     """Apply ``rh feedback <fp> <verb>``; returns the feedback item.
 
     Updates the finding's status in ``findings.jsonl`` (with a history
@@ -315,7 +364,8 @@ def record_feedback(root, fp, verb, reason="", memory_dir=None):
               file=sys.stderr)
         raise SystemExit(2)
     try:
-        item = apply_verdict(root, fp, verb, reason, memory_dir=memory_dir)
+        item = apply_verdict(root, fp, verb, reason, memory_dir=memory_dir,
+                             own=own)
     except KeyError:
         print("radarhound: unknown finding: %s" % fp, file=sys.stderr)
         raise SystemExit(2)

@@ -109,6 +109,108 @@ class GroupVerdictTest(unittest.TestCase):
         # m1's own verdict still stands.
         self.assertEqual(store["m1"]["status"], "accepted")
 
+    def test_own_verdict_on_a_covered_member_is_recorded(self):
+        # #135: a member the head's verdict covered, judged on its own.
+        feedback_mod.apply_verdict(self.root, "head", "accept")
+        again = feedback_mod.apply_verdict(self.root, "m1", "accept")
+        self.assertEqual(again["already"], "group")
+        self.assertEqual(again["group_head_where"], "a.py:? head")
+        item = feedback_mod.apply_verdict(self.root, "m1", "accept",
+                                          "different defect", own=True)
+        self.assertNotIn("already", item)
+        store = findings_mod.load_store(self.store_path)
+        self.assertNotIn("group_head", store["m1"]["history"][-1])
+        self.assertEqual(
+            [e["fp"] for e in feedback_mod.load_feedback(self.root)],
+            ["head", "m1"])
+
+    def test_own_verdict_on_the_head_covers_no_member(self):
+        item = feedback_mod.apply_verdict(self.root, "head", "decline",
+                                          own=True)
+        self.assertNotIn("group_members", item)
+        store = findings_mod.load_store(self.store_path)
+        self.assertEqual(store["head"]["status"], "declined")
+        self.assertEqual(store["m1"]["status"], "open")
+
+    def test_the_head_verdict_names_where_each_member_is(self):
+        item = feedback_mod.apply_verdict(self.root, "head", "fixed")
+        self.assertEqual(item["group_members_where"],
+                         [("m1", "a.py:? m1"), ("m2", "a.py:? m2")])
+        stored = feedback_mod.load_feedback(self.root)[-1]
+        self.assertNotIn("group_members_where", stored)
+
+
+    def test_own_verdict_on_the_head_releases_the_members_it_covered(self):
+        # #145 review: head accept (covers m1, m2), then head decline
+        # --own. The members were left accepted through the head, and a
+        # plain accept on m1 then recorded nothing.
+        feedback_mod.apply_verdict(self.root, "m2", "decline")
+        feedback_mod.apply_verdict(self.root, "head", "accept")
+        item = feedback_mod.apply_verdict(self.root, "head", "decline",
+                                          own=True)
+        self.assertEqual(item["released"], ["m1"])
+        store = findings_mod.load_store(self.store_path)
+        self.assertEqual(store["head"]["status"], "declined")
+        self.assertEqual(store["m1"]["status"], "open")
+        self.assertEqual(store["m2"]["status"], "declined")
+        again = feedback_mod.apply_verdict(self.root, "m1", "accept")
+        self.assertNotIn("already", again)
+
+
+class GroupVerdictCliTest(GroupVerdictTest):
+    """#135: the CLI lists what a verdict covered and offers --own."""
+
+    def _cli(self, argv):
+        import contextlib
+        import io
+        import os
+        from unittest import mock
+
+        from radarhound import cli as cli_mod
+
+        import subprocess
+
+        if not (self.root / ".git").exists():
+            subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        out, err = io.StringIO(), io.StringIO()
+        old = os.getcwd()
+        os.chdir(str(self.root))
+        try:
+            with mock.patch.object(feedback_mod, "maybe_distill",
+                                   lambda *a, **k: None),                     contextlib.redirect_stdout(out),                     contextlib.redirect_stderr(err):
+                code = cli_mod.main(argv)
+        finally:
+            os.chdir(old)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_head_lists_members_and_member_offers_own(self):
+        code, out, err = self._cli(["feedback", "head", "accept"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("also accept: m1 a.py:? m1", out)
+        self.assertIn("--own", out)
+        code, out, err = self._cli(["feedback", "m1", "accept"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("m1 is already accepted through its group head head "
+                      "(a.py:? head)", out)
+        self.assertIn("rh feedback m1 accept --own", out)
+        code, out, err = self._cli(["feedback", "m1", "accept", "--own"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("recorded accept for m1", out)
+
+    def test_head_own_names_the_released_members(self):
+        self._cli(["feedback", "head", "accept"])
+        code, out, err = self._cli(["feedback", "head", "decline", "--own"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("2 findings its group verdict covered are open again "
+                      "and need a verdict: m1, m2", out)
+
+    def test_own_with_miss_is_refused(self):
+        code, _out, err = self._cli(["feedback", "--miss", "--file", "a.py",
+                                     "--title", "x", "--own"])
+        self.assertEqual(code, 2)
+        self.assertIn("--own is for a verdict on a finding", err)
+
+
 class RepeatVerdictTest(GroupVerdictTest):
     """#55: no second feedback item for what is already recorded."""
 
@@ -249,6 +351,7 @@ class VerdictListTest(unittest.TestCase):
         self.assertIn("# Major: Save drops the total (covers 1 similar)",
                       section)
         self.assertIn("#   covers www  Major: Same, in the export", section)
+        self.assertIn("--own", section)
         self.assertIn("# Minor (tests): Test misses the retry", section)
 
     def test_a_title_with_a_newline_stays_on_one_line(self):

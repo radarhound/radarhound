@@ -177,6 +177,10 @@ def build_parser():
                           help="accept|decline|fixed")
     feedback.add_argument("--reason", default="",
                           help="why (stored on the item)")
+    feedback.add_argument("--own", action="store_true",
+                          help="this finding only: not its group's other "
+                               "findings, and not as part of its group's "
+                               "verdict")
     feedback.add_argument("--miss", action="store_true",
                           help="a defect Radarhound did not raise")
     feedback.add_argument("--file", default=None,
@@ -588,6 +592,10 @@ def _main_feedback(args, memory_dir=None):
                 file=sys.stderr,
             )
             return 2
+        if getattr(args, "own", False):
+            print("radarhound: --own is for a verdict on a finding, not "
+                  "with --miss", file=sys.stderr)
+            return 2
         if not args.file or not args.title:
             print(
                 "radarhound: --miss needs --file and --title",
@@ -620,15 +628,19 @@ def _main_feedback(args, memory_dir=None):
     try:
         item = feedback_mod.record_feedback(
             root, args.fp, args.verb, args.reason or "",
-            memory_dir=memory_dir)
+            memory_dir=memory_dir, own=bool(getattr(args, "own", False)))
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     item = item or {}
     already = item.get("already")
     if already == "group":
-        print("%s is already %s through its group head %s; nothing new "
-              "recorded" % (args.fp, item.get("status"),
-                            item.get("group_head")))
+        head_where = item.get("group_head_where")
+        print("%s is already %s through its group head %s%s; nothing new "
+              "recorded. If it is a different defect, record its own "
+              "verdict: rh feedback %s %s --own"
+              % (args.fp, item.get("status"), item.get("group_head"),
+                 " (%s)" % head_where if head_where else "",
+                 args.fp, args.verb))
         return 0
     moved = len(item.get("group_members") or [])
     moved_text = (" (and the %d similar finding%s in its group)"
@@ -638,10 +650,12 @@ def _main_feedback(args, memory_dir=None):
               % (args.fp, item.get("status"),
                  "; it now also covers %d similar finding%s" % (
                      moved, "" if moved == 1 else "s") if moved else ""))
+        _print_covered(item, args.verb)
         return 0
     if already == "updated":
         print("updated %s to %s%s (the same kind of verdict; not counted "
               "again)" % (args.fp, item.get("status"), moved_text))
+        _print_covered(item, args.verb)
         return 0
     if item.get("replaces"):
         print("radarhound: this replaces the earlier %s verdict on %s; its "
@@ -655,8 +669,10 @@ def _main_feedback(args, memory_dir=None):
     if covered:
         print("recorded %s for %s and the %d similar finding%s in its group"
               % (args.verb, args.fp, covered, "" if covered == 1 else "s"))
+        _print_covered(item, args.verb)
     else:
         print("recorded %s for %s" % (args.verb, args.fp))
+        _print_covered(item, args.verb)
     return 0
 
 
@@ -941,6 +957,25 @@ def _main_page(args):
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     return 0
+
+
+def _print_covered(item, verb):
+    """List the group members a verdict covered, and how to undo one
+    (#135): a group can join findings the reader sees as different."""
+    where = item.get("group_members_where") or []
+    for member_fp, member_where in where:
+        print("  also %s: %s %s" % (verb, member_fp, member_where or ""))
+    if where:
+        print("  a different defect among them? give it its own verdict: "
+              "rh feedback <fingerprint> accept|decline|fixed --own")
+    released = item.get("released") or []
+    if released:
+        print("  %d finding%s its group verdict covered %s open again and "
+              "need%s a verdict: %s" % (
+                  len(released), "" if len(released) == 1 else "s",
+                  "is" if len(released) == 1 else "are",
+                  "s" if len(released) == 1 else "",
+                  ", ".join(released)))
 
 
 def _main_slash(args):

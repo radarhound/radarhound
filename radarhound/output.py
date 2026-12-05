@@ -1563,9 +1563,16 @@ def render_markdown(payload, chunks, scope):
                            if _grouped else []):
                 # A member can still get its own verdict, which overrides
                 # the group's for that one.
-                lines.append("#   covers %s  %s: %s" % (
+                lines.append("#   covers %s  %s: %s (%s:%s)" % (
                     _one_line(member.get("fp", "")), _verdict_label(member),
-                    _one_line(member.get("title", ""))))
+                    _one_line(member.get("title", "")),
+                    _one_line(member.get("file", "")),
+                    _one_line(member.get("line_start", ""))))
+        if any(_members.values()):
+            # #135: a group can join findings the reader sees as two
+            # defects; say how to judge one of them apart.
+            lines.append("# A covered finding that is a different defect: "
+                         "rh feedback <fp> accept|decline|fixed --own")
     else:
         lines.append("(none)")
     lines.append("")

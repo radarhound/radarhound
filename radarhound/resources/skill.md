@@ -60,7 +60,10 @@ to an `rh feedback` line by its severity and title (ask when two such lines
 share both), never by position. A line that says "covers N similar"
 is one problem found N+1 times: one verdict on it covers them all. The
 `#   covers <fingerprint>` lines under it name each similar finding; a
-verdict on one of those fingerprints overrides the group's for that one. Record only the verdicts the user gave; never decide one
+verdict on one of those fingerprints overrides the group's for that one.
+If the user says a covered finding is a different defect, record it with
+`--own` (`rh feedback <fingerprint> accept --own`): the same verdict as
+the group's is otherwise not recorded again. Record only the verdicts the user gave; never decide one
 for them. Declined findings
 are not raised again, and the verdicts become lessons for later reviews.
 

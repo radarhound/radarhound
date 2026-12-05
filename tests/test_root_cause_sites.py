@@ -65,6 +65,14 @@ class PrefixTest(unittest.TestCase):
         self.assertIn("SAME defect class at different sites", text)
         self.assertIn("fixing one would fix the other", text)
 
+    def test_a_shared_theme_across_unrelated_files_is_not_a_group(self):
+        # #135: two scripts that each fail open were one group, so one
+        # verdict covered an unrelated defect.
+        text = group_mod.load_group_prefix()
+        self.assertIn("A shared theme is not a root cause", text)
+        self.assertIn("only when they share code", text)
+        self.assertIn("restates a code defect", text)
+
     def test_head_choice_left_to_group_py(self):
         text = group_mod.load_group_prefix()
         self.assertNotIn("states the class best", text)

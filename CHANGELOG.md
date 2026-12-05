@@ -25,6 +25,13 @@ change behaviour.
   gives the time, the rh version and the finding count of the saved
   review and says no new review was run; the README says scripts get
   exit 0 and the saved report's path on the last line (#134).
+- Findings in two unrelated files were grouped because they shared a
+  theme ("fails open"), so a verdict on one was recorded for the other.
+  Grouping across files now needs shared code or entry points of the
+  same feature. A verdict on a group head lists each finding it covered
+  with its file and line, and `rh feedback <fp> <verdict> --own` records
+  a verdict for one finding alone, also when its group's verdict already
+  covered it (#135).
 
 ## [0.1.9] - 2026-12-05
 
