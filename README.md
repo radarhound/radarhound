@@ -99,7 +99,7 @@ Then commit your work on a branch and run `rh review`, or in your agent say
 "review my branch". The review is written to `.radarhound/reviews/`.
 
 The single steps are still there for scripts: `rh init`, `rh canary`,
-`rh init --refresh`, `rh slash install --dir .claude/commands`, and
+`rh init --refresh`, `rh slash install` (into `.claude/commands`), and
 `rh setup --yes --agent claude-code` asks nothing.
 
 [docs/WALKTHROUGH.md](https://github.com/mohammedsaif1990/radarhound/blob/main/docs/WALKTHROUGH.md) follows one change through a full
@@ -164,7 +164,7 @@ questions, so run `rh setup` in a terminal.
 | `rh eval <key.json>` | Score reviews against an answer key |
 | `rh stats` | Report reviews, findings, time and money |
 | `rh config` | Show, get or set a config value |
-| `rh slash install --dir <dir>` | Install `/rh-*` slash commands for Claude Code in one project |
+| `rh slash install` | Install `/rh-*` slash commands for Claude Code in this repo's `.claude/commands` (`--dir <dir>` for another folder) |
 | `rh slash install --user` | Install them once for every project: each runs in the repo it is typed in |
 | `rh --version` | Print the version and the folder it runs from |
 | `rh page` | Write a page showing every option and the recent runs |

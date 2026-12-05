@@ -252,10 +252,10 @@ def build_parser():
     slash_sub = slash.add_subparsers(dest="slash_cmd", required=True)
     slash_install = slash_sub.add_parser(
         "install", help="install slash command files")
-    slash_place = slash_install.add_mutually_exclusive_group(required=True)
+    slash_place = slash_install.add_mutually_exclusive_group()
     slash_place.add_argument("--dir", default=None,
-                             help="directory for command files (this "
-                                  "project's .claude/commands)")
+                             help="directory for command files (default: "
+                                  "this repository's .claude/commands)")
     slash_place.add_argument("--user", action="store_true",
                              help="install in ~/.claude/commands for every "
                                   "project: each command runs in the repo "
@@ -952,8 +952,21 @@ def _main_slash(args):
     if getattr(args, "slash_cmd", None) == "install":
         try:
             user = bool(getattr(args, "user", False))
-            out_dir = (slash_mod.user_commands_dir() if user
-                       else Path(args.dir))
+            given = getattr(args, "dir", None)
+            if given is not None and not str(given).strip():
+                print("radarhound: --dir needs a folder; leave it out to "
+                      "install into %s"
+                      % (Path(root) / ".claude" / "commands"),
+                      file=sys.stderr)
+                return 2
+            if user:
+                out_dir = slash_mod.user_commands_dir()
+            elif given is not None:
+                out_dir = Path(given)
+            else:
+                # #136: no flag means this repository's own commands
+                # folder, where setup and a refresh write them too.
+                out_dir = Path(root) / ".claude" / "commands"
             slash_mod.install(
                 root, out_dir,
                 prefix=getattr(args, "prefix", "rh") or "rh",

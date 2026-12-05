@@ -17,6 +17,9 @@ change behaviour.
   and calls.jsonl recorded no reason. It now says "timed out", "exit N:
   <line>" or "could not run: ..." like the review calls, names the
   `rh canary` command to run, and records the reason (#138).
+- `rh slash install` with no flag was refused with "one of the arguments
+  --dir --user is required". It now installs into the repository's own
+  `.claude/commands`, where setup writes them (#136).
 
 ## [0.1.9] - 2026-12-05
 
