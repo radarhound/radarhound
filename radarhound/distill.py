@@ -177,26 +177,33 @@ def _text_problem(text):
     return "is longer than 300 characters (%d)" % len(text)
 
 
-def _scope_ok(scope, batch, indexes):
-    """Every scope glob must match at least one file of its items."""
+def _scope_split(scope, batch, indexes):
+    """Split a proposed scope into the globs that match a file of its items
+    and the ones that match none (#139).
+
+    Returns ``None`` when ``scope`` is not a list of strings.
+    """
     from . import config as config_mod
 
-    if scope is None:
-        return False
     if not isinstance(scope, list):
-        return False
+        return None
     for glob in scope:
         if not isinstance(glob, str):
-            return False
-    if not scope:
-        return True
+            return None
     files = [str(batch[i].get("file") or "") for i in indexes]
-    for glob in scope:
-        if not any(
-            path and config_mod.matches_any(path, [glob]) for path in files
-        ):
-            return False
-    return True
+    matched, unmatched = [], []
+    # A pattern named twice is kept and named once.
+    for glob in dict.fromkeys(scope):
+        if any(path and config_mod.matches_any(path, [glob]) for path in files):
+            matched.append(glob)
+        else:
+            unmatched.append(glob)
+    return matched, unmatched
+
+
+def _patterns(globs):
+    """``'a'`` or ``'a', 'b'``: the globs named in a message."""
+    return ", ".join(repr(g) for g in globs)
 
 
 def _lesson_would_hide(lesson, batch, indexes):
@@ -297,18 +304,44 @@ def apply_ops(lessons, batch, ops):
                 )
                 _drop("bad text")
                 continue
-            if not _scope_ok(scope, batch, indexes):
+            split = _scope_split(scope, batch, indexes)
+            sources = ", ".join(sorted({str(batch[i].get("file") or "?")
+                                        for i in indexes}))
+            if split is None:
                 print(
                     "radarhound: learning: a proposed lesson was not saved: "
-                    "its file pattern %s matches none of the files it was "
-                    "learned from (%s)" % (
-                        scope if isinstance(scope, list) else repr(scope),
-                        ", ".join(sorted({str(batch[i].get("file") or "?")
-                                          for i in indexes}))),
+                    "its file pattern %r is not a list of patterns" % (scope,),
                     file=sys.stderr,
                 )
                 _drop("bad scope")
                 continue
+            matched, unmatched = split
+            if unmatched and not matched:
+                print(
+                    "radarhound: learning: a proposed lesson was not saved: "
+                    "its file pattern%s %s match%s none of the files it was "
+                    "learned from (%s)" % (
+                        "s" if len(unmatched) > 1 else "",
+                        _patterns(unmatched),
+                        "" if len(unmatched) > 1 else "es",
+                        sources),
+                    file=sys.stderr,
+                )
+                _drop("bad scope")
+                continue
+            if unmatched:
+                # Keep the lesson on the patterns its findings back (#139).
+                print(
+                    "radarhound: learning: a proposed lesson was saved without "
+                    "the file pattern%s %s: %s none of the files it was "
+                    "learned from (%s); it covers %s" % (
+                        "s" if len(unmatched) > 1 else "",
+                        _patterns(unmatched),
+                        "they match" if len(unmatched) > 1 else "it matches",
+                        sources, _patterns(matched)),
+                    file=sys.stderr,
+                )
+            scope = matched
             record = {
                 "id": lessons_mod.next_id(lessons),
                 "kind": kind,

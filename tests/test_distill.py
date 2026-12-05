@@ -153,6 +153,54 @@ class DistillTest(unittest.TestCase):
         for item in feedback_mod.load_feedback(self.repo):
             self.assertTrue(item["distilled"])
 
+    def test_scope_keeps_the_patterns_its_findings_back(self):
+        # #139: one pattern of the list matches no source file. The lesson
+        # is kept on the patterns that do, and the message names the one
+        # left out instead of saying the whole list matched nothing.
+        items = [_item("accepted", "app/jobs.py", 0)]
+        answer = "\n".join([
+            json.dumps({"op": "add", "kind": "check",
+                        "scope": ["app/jobs.py", "app/locks.py"],
+                        "text": "Hold the lock.", "items": [0]}),
+            json.dumps({"op": "add", "kind": "check",
+                        "scope": ["app/x.py", "app/y/**"],
+                        "text": "Nothing here.", "items": [0]}),
+            json.dumps({"op": "add", "kind": "check", "scope": None,
+                        "text": "No list.", "items": [0]}),
+            json.dumps({"op": "add", "kind": "check", "scope": ["app/*", 3],
+                        "text": "Not text.", "items": [0]}),
+            json.dumps({"op": "add", "kind": "check",
+                        "scope": ["app/jobs.py", "app/jobs.py", "a/x.py",
+                                  "b/**"],
+                        "text": "Twice.", "items": [0]}),
+            json.dumps({"op": "add", "kind": "check",
+                        "scope": ["app/*", "app/*"],
+                        "text": "Twice, all match.", "items": [0]}),
+            json.dumps({"done": True}),
+        ])
+        summary, err = self._run(items, [], answer)
+        self.assertEqual(summary["added"], 3)
+        self.assertEqual(lessons_mod.get_lesson(
+            lessons_mod.load_lessons(self.repo), "L3")["scope"], ["app/*"])
+        loaded = lessons_mod.load_lessons(self.repo)
+        new = lessons_mod.get_lesson(loaded, "L1")
+        self.assertEqual(new["scope"], ["app/jobs.py"])
+        self.assertEqual(lessons_mod.get_lesson(loaded, "L2")["scope"],
+                         ["app/jobs.py"])
+        self.assertIn("its file pattern ['app/*', 3] is not a list of "
+                      "patterns", err)
+        self.assertIn("saved without the file patterns 'a/x.py', 'b/**': "
+                      "they match none of the files it was learned from "
+                      "(app/jobs.py); it covers 'app/jobs.py'", err)
+        self.assertIn("a proposed lesson was saved without the file pattern "
+                      "'app/locks.py': it matches none of the files it was "
+                      "learned from (app/jobs.py); it covers 'app/jobs.py'",
+                      err)
+        self.assertIn("its file patterns 'app/x.py', 'app/y/**' match none "
+                      "of the files it was learned from (app/jobs.py)", err)
+        self.assertIn("its file pattern None is not a list of patterns", err)
+        self.assertNotIn("['app/jobs.py'", err)
+
     def test_invalid_ops_dropped_with_stderr(self):
         items = [_item("accepted", "app/sync/a.py", 0)]
         lessons = [_base_lesson()]
@@ -190,7 +238,7 @@ class DistillTest(unittest.TestCase):
         self.assertIn("a proposed lesson was not saved: its text is empty",
                       err)
         self.assertIn("a proposed lesson was not saved: its file pattern "
-                      "['**/nowhere/**'] matches none of the files it was "
+                      "'**/nowhere/**' matches none of the files it was "
                       "learned from (app/sync/a.py)", err)
         self.assertIn("a proposed strengthen of lesson 'L9' was not saved: "
                       "there is no such lesson", err)

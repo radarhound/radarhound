@@ -6,6 +6,14 @@ change behaviour.
 
 ## [Unreleased]
 
+### Fixed
+
+- A lesson proposed with several file patterns was dropped when one of
+  them matched none of the files it was learned from, and the message
+  printed the whole list, the matching file included, as "matches none".
+  The lesson is now kept on the patterns that match, and the message names
+  the pattern left out (#139).
+
 ## [0.1.9] - 2026-12-05
 
 ### Added
