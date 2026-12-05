@@ -13,6 +13,10 @@ change behaviour.
   printed the whole list, the matching file included, as "matches none".
   The lesson is now kept on the patterns that match, and the message names
   the pattern left out (#139).
+- When `rh init`'s profile call failed it said only "engine failed (rc N)",
+  and calls.jsonl recorded no reason. It now says "timed out", "exit N:
+  <line>" or "could not run: ..." like the review calls, names the
+  `rh canary` command to run, and records the reason (#138).
 
 ## [0.1.9] - 2026-12-05
 

@@ -1855,7 +1855,8 @@ class ProfileErrorTailFix6Test(unittest.TestCase):
         text, suggestions, error = discover_mod.profile(
             repo, {"stack": []}, cfg, _FailStub())
         self.assertEqual(text, "")
-        self.assertTrue(error.endswith("auth failed token=*** ***"))
+        self.assertIn("(exit 1: auth failed token=*** ***)", error)
+        self.assertNotIn("abc123", error)
 
     def test_engine_failed_appends_last_line(self):
         from radarhound import discover as discover_mod
@@ -1875,7 +1876,9 @@ class ProfileErrorTailFix6Test(unittest.TestCase):
         text, suggestions, error = discover_mod.profile(
             repo, {"stack": []}, cfg, _FailStub())
         self.assertEqual(text, "")
-        self.assertTrue(error.endswith(": not logged in"))
+        self.assertEqual(error, "profile: engine failed (exit 1: not logged "
+                                "in); run rh canary fake, then rh init "
+                                "--refresh")
 
     def test_engine_failed_empty_tail_keeps_text(self):
         from radarhound import discover as discover_mod
@@ -1886,7 +1889,40 @@ class ProfileErrorTailFix6Test(unittest.TestCase):
         engine = _RcEngine([("", 1)], name="claude")
         text, suggestions, error = discover_mod.profile(
             repo, {"stack": []}, cfg, engine)
-        self.assertEqual(error, "profile: engine failed (rc 1)")
+        self.assertEqual(error, "profile: engine failed (exit 1); run rh "
+                                "canary claude, then rh init --refresh")
+
+    def test_timeout_raise_and_call_log_error(self):
+        # #138: "timed out" and "could not run", like the review calls,
+        # and the reason lands in calls.jsonl.
+        from radarhound import discover as discover_mod
+
+        repo = _make_repo()
+        self.addCleanup(shutil.rmtree, str(repo), True)
+        (repo / ".radarhound").mkdir(exist_ok=True)
+        cfg = config_mod.default_config()
+        engine = _RcEngine([("", 124)])
+        _t, _s, error = discover_mod.profile(repo, {"stack": []}, cfg, engine)
+        self.assertEqual(error, "profile: engine failed (timed out); run rh "
+                                "canary fake, then rh init --refresh")
+
+        class _Raise:
+            name = "fake"
+
+            def run(self, *a, **k):
+                raise OSError("no such engine binary\nsecond line")
+
+        _t, _s, error = discover_mod.profile(repo, {"stack": []}, cfg,
+                                             _Raise())
+        self.assertIn("(could not run: no such engine binary)", error)
+        self.assertNotIn("second line", error)
+        rows = [json.loads(line) for line in
+                (repo / ".radarhound" / "calls.jsonl").read_text(
+                    encoding="utf-8").splitlines()]
+        errors = [r.get("error") for r in rows if r.get("pass") == "profile"
+                  or r.get("pass_name") == "profile"]
+        self.assertEqual(errors, ["timed out",
+                                  "could not run: no such engine binary"])
 
 
 if __name__ == "__main__":

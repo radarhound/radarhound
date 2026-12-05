@@ -516,7 +516,8 @@ def profile(root, scan_result, cfg, engine):
             pass
         return None, None
 
-    def _record_profile_call(rc, seconds, answer_chars, usage=None):
+    def _record_profile_call(rc, seconds, answer_chars, usage=None,
+                             error=None):
         try:
             model, effort = _engine_meta()
             calllog.record(
@@ -532,9 +533,20 @@ def profile(root, scan_result, cfg, engine):
                 review_id="init",
                 pass_name="profile",
                 usage=usage,
+                error=error,
             )
         except Exception:
             pass
+
+    from . import engines as engines_mod
+
+    def _failed(reason):
+        # #138: the same words as the review and learning calls ("timed
+        # out", "exit N: <line>", "could not run: ..."), masked, and the
+        # command that checks the engine.
+        return ("profile: engine failed (%s); run rh canary %s, then "
+                "rh init --refresh" % (_mask_profile_tail_line(reason)[:240],
+                                       getattr(engine, "name", "engine")))
 
     from .snapshot import Snapshot as _ProfileSnapshot
     from . import gitutil as _profile_gitutil
@@ -576,8 +588,10 @@ def profile(root, scan_result, cfg, engine):
             result = engine.run(task, str(snap), "readonly", None, None,
                                 "profile.md")
         except Exception as exc:
-            _record_profile_call(-1, 0.0, 0)
-            return "", {}, "profile: engine failed (%s)" % exc
+            reason = engines_mod.raised_reason(exc)
+            _record_profile_call(-1, 0.0, 0,
+                                 error=_mask_profile_tail_line(reason))
+            return "", {}, _failed(reason)
         text_raw = getattr(result, "text", "") or ""
         rc = int(getattr(result, "rc", 0) or 0)
         if rc != 0 or not str(text_raw).strip():
@@ -585,20 +599,12 @@ def profile(root, scan_result, cfg, engine):
                 seconds = float(getattr(result, "seconds", 0.0) or 0.0)
             except (TypeError, ValueError):
                 seconds = 0.0
+            reason = (engines_mod.failure_reason(result, rc=rc)
+                      or "empty answer")
             _record_profile_call(rc, seconds, len(str(text_raw)),
-                                 getattr(result, "usage", None))
-            if rc != 0:
-                try:
-                    _tail = getattr(result, "stderr_tail", "") or ""
-                except Exception:
-                    _tail = ""
-                _lines = [line for line in str(_tail).splitlines()
-                          if line.strip() != ""]
-                if _lines:
-                    _masked = _mask_profile_tail_line(_lines[-1])[:200]
-                    return "", {}, "profile: engine failed (rc %s): %s" % (
-                        rc, _masked)
-            return "", {}, "profile: engine failed (rc %s)" % rc
+                                 getattr(result, "usage", None),
+                                 error=_mask_profile_tail_line(reason))
+            return "", {}, _failed(reason)
         text, parsed, ok = _split_answer(text_raw)
         suggestions: dict = {}
         error = ""
